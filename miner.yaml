@@ -39,6 +39,8 @@ endpoints:
       Forecast for the next window_hours hours (1 to 240, default 24) at a place: temp_max_c, temp_min_c,
       precipitation_probability_pct (highest hourly chance), precipitation_mm, condition (prevailing, and the worst if
       wet or stormy), wind and the local time window covered.
+      When the question carries its own plans or thresholds (an outdoor event, frost, a rain cut-off), the answer applies
+      the forecast to them.
     intents: [WEATHER_FORECAST_GENERAL]
     params:
       query:
@@ -52,6 +54,10 @@ endpoints:
             type: integer
             intents: ["*"]
             description: "Hours ahead to cover, 1 to 240. Example: 24 for tomorrow, 72 for the next three days."
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "The full question in plain language, kept verbatim (it may carry its own figures, such as a forecast to check)."
   - path: /v1/verify
     external_path: /v1/verify
     method: GET
@@ -59,6 +65,8 @@ endpoints:
       What the weather was at a place on a past date: temp_max_c, temp_min_c, precipitation_mm and condition for that
       local day, from the ERA5 reanalysis record (older than about six days) or the weather-service analysis (last few
       days). Dates are read as written: 2026-12-01, December 1, 2026, yesterday, 3 days ago, last Monday.
+      When the question carries a forecast to check (a predicted high, low, rain chance or condition), the answer compares
+      it with the record: the error in degrees, whether rain fell, and whether the forecast held.
     intents: [WEATHER_FORECAST_VERIFY_GENERAL]
     params:
       query:
@@ -71,6 +79,11 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The past date to check. Example: 2026-12-01, December 1, 2026, yesterday."
+        optional:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "The full question in plain language, kept verbatim (it may carry its own figures, such as a forecast to check)."
 semantics:
   signal_mapping:
     confidence_field: confidence

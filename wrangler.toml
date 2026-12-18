@@ -9,3 +9,6 @@ enabled = true
 
 [dev]
 port = 8796
+
+[ai]
+binding = "AI"

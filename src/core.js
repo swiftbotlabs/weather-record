@@ -2,7 +2,7 @@
 // (national weather-service models for forecasts, ERA5 reanalysis for past days). Every answer is a 200.
 import { parsePeriod } from "./period.js";
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 const UA = "Swift Bot Labs weather-record/1.0";
 
 // WMO weather interpretation codes (Open-Meteo documentation)
