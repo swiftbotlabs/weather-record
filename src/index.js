@@ -5,7 +5,7 @@ import { MINER_YAML } from "./yaml.js";
 import { PAGE } from "./page.js";
 import { isScenario, judge } from "./judge.js";
 
-const SIGNALS = [/\b(umbrella|should (i|we)|plan|event|wedding|match|flight|frost|freez|heat ?wave|storm|warning|accura|verif|compare|forecast (said|predicted|called|was)|predicted|error|bias|within \d|threshold|cut-?off|if it rains|chance of)\b/i];
+const SIGNALS = [/\b(umbrella|should (i|we)|plan|event|wedding|match|flight|frost|freez\w*|heat ?wave|storm|warning|accura\w*|verif\w*|compare|forecast (said|predicted|called|was)|predicted|error|bias|within \d|threshold|cut-?off|if it rains|chance of)\b/i];
 const SYSTEM = {
   "/v1/forecast": `You answer weather-forecast questions. Use this service's live forecast read (Open-Meteo, national weather-service
 models) for the place and window, and any plans, thresholds or figures in the question. Never invent figures that are not in
