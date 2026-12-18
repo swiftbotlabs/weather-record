@@ -1,0 +1,1 @@
+{"type":"module","private":true,"name":"weather-record","scripts":{"test":"node --test test/*.test.mjs"}}
