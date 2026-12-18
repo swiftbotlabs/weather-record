@@ -44,7 +44,7 @@ function textOf(out) {
 // system: the domain rules; fields: the JSON fields wanted besides "answer" (a short description string)
 export async function judge(ai, { system, fields, question, liveRead }) {
   const t0 = Date.now();
-  const format = `Reply with one JSON object and nothing else: {${fields}, "answer": "<2 to 5 plain sentences: the verdict first, then the figures and the reasons, citing the evidence (the question's own data and the live read); end with the next step when the verdict is uncertain>"}`;
+  const format = `Reply with one JSON object and nothing else: {${fields}, "answer": "<1 to 3 short sentences: the verdict first, then the key figures and the deciding reason from the evidence; the next step only when the verdict is uncertain>"}`;
   const user = `${liveRead ? `Live read by this service just now (authoritative for current facts; say so when you use it):\n${liveRead}\n\n` : "Live read: none was made for this question. Answer from the question's own data and the rules; do not claim a live check.\n\n"}Question:\n${question}\n\n${format}`;
   let text = "", model = "";
   try {

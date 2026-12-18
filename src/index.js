@@ -21,8 +21,17 @@ gridded estimate, not a single station reading.`,
 };
 const FIELDS = `"verdict": "<a few words: e.g. Accurate (error +1.2 C) | Missed: rain fell | Take an umbrella | Frost likely>"`;
 
+// the verdict first and compact: the network reads the start of the body
+const FIRST = ["location", "temperature_c", "temp_max_c", "temp_min_c", "precipitation_probability_pct", "precipitation_mm", "condition", "answer", "verdict", "date", "window", "status"];
+function verdictFirst(b) {
+  if (!b || typeof b !== "object" || Array.isArray(b) || !("answer" in b)) return b;
+  const o = {};
+  for (const k of FIRST) if (b[k] !== undefined) o[k] = b[k];
+  for (const [k, v] of Object.entries(b)) if (!(k in o)) o[k] = v;
+  return o;
+}
 function json(body, status = 200, maxAge = 300) {
-  return new Response(JSON.stringify(body, null, 1), {
+  return new Response(JSON.stringify(verdictFirst(body)), {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "access-control-allow-origin": "*", "cache-control": `public, max-age=${maxAge}` },
   });
