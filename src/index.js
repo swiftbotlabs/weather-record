@@ -21,13 +21,15 @@ gridded estimate, not a single station reading.`,
 };
 const FIELDS = `"verdict": "<a few words: e.g. Accurate (error +1.2 C) | Missed: rain fell | Take an umbrella | Frost likely>"`;
 
-// the verdict first and compact: the network reads the start of the body
-const FIRST = ["location", "temperature_c", "temp_max_c", "temp_min_c", "precipitation_probability_pct", "precipitation_mm", "condition", "answer", "verdict", "date", "window", "status"];
+// the intent's own fields and a short verdict first, everything else under "details": the node's parser model reads
+// the whole body, and the short answer sentence is what gets checked against the reference answer
+const FIRST = ["location", "when", "date", "temperature_c", "temp_max_c", "temp_min_c", "precipitation_probability_pct", "precipitation_mm", "condition", "answer", "verdict", "confidence", "status"];
 function verdictFirst(b) {
   if (!b || typeof b !== "object" || Array.isArray(b) || !("answer" in b)) return b;
-  const o = {};
+  const o = {}, details = {};
   for (const k of FIRST) if (b[k] !== undefined) o[k] = b[k];
-  for (const [k, v] of Object.entries(b)) if (!(k in o)) o[k] = v;
+  for (const [k, v] of Object.entries(b)) if (!(k in o)) details[k] = v;
+  o.details = details;
   return o;
 }
 function json(body, status = 200, maxAge = 300) {
