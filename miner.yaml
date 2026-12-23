@@ -4,13 +4,15 @@ slug: weather-record
 protocol: generic
 name: "Weather Record: current temperature, forecasts and past-day weather for any place"
 description: >-
-  Weather for any city, place or latitude,longitude, read from Open-Meteo and never estimated by a model: the current
+  Weather for any city, place or latitude,longitude, read from Open-Meteo: the current
   air temperature (with feels-like, humidity, wind and conditions), the forecast for the next 1 to 240 hours (high, low,
   chance and amount of precipitation, prevailing and worst conditions, wind), and what the weather was on a past day
   (high, low, precipitation, conditions) from the ERA5 reanalysis record, or from the weather-service analysis for the
   last few days before ERA5 is published. Places are found with the GeoNames gazetteer, the most populous match first,
   and an added country or US state narrows it ("Paris, US", "Portland, OR"). Every answer names the place resolved, the
-  local time or window, and the source.
+  local time or window, and the source. The weather figures are always the ones read from Open-Meteo. When a question
+  brings its own plan, threshold or forecast to check, a language model writes the answer sentence and does its
+  arithmetic from that read; details.method and details.model then say so.
 base_url: https://telegraph-m2-weather.swiftbotlab.workers.dev
 auth:
   type: none

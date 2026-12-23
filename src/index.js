@@ -2,6 +2,7 @@
 // (WEATHER_CHECK_TEMPERATURE, WEATHER_FORECAST_GENERAL, WEATHER_FORECAST_VERIFY_GENERAL).
 import { current, forecast, verify, VERSION } from "./core.js";
 import { MINER_YAML } from "./yaml.js";
+import { MINER_YAML_V1 } from "./yaml_v1.js"; // the text whose hash was registered first; its URL must keep serving it unchanged
 import { PAGE } from "./page.js";
 import { isScenario, judge } from "./judge.js";
 
@@ -77,7 +78,7 @@ export default {
       return json(out, 200, out.status === "ok" ? maxAge : 0);
     }
     if (p === "/health") return json({ ok: true, version: VERSION, time: new Date().toISOString() }, 200, 0);
-    if (p === "/miner.yaml") return new Response(MINER_YAML, { headers: { "content-type": "text/yaml; charset=utf-8", "access-control-allow-origin": "*" } });
+    if (p === "/miner.yaml" || p === "/miner-v2.yaml") return new Response(p === "/miner.yaml" ? MINER_YAML_V1 : MINER_YAML, { headers: { "content-type": "text/yaml; charset=utf-8", "access-control-allow-origin": "*" } });
     if (p === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     return json({ error: "not found", endpoints: ["/v1/temperature?location=", "/v1/forecast?location=&window_hours=", "/v1/verify?location=&date=", "/miner.yaml", "/health"] }, 404, 0);
   },
