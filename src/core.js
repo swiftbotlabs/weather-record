@@ -23,11 +23,15 @@ const WMO = {
 export const condition = (c) => (c == null ? null : WMO[c] || `weather code ${c}`);
 const r1 = (x) => (x == null || !Number.isFinite(+x) ? null : Math.round(+x * 10) / 10);
 
-// one more try after a rate limit, a server error or a dropped connection
-async function getJson(fetchFn, url, timeoutMs = 15000) {
-  const r = await getOnce(fetchFn, url, timeoutMs);
-  if (r.status !== 429 && r.status < 500 && r.status !== 0) return r;
-  if (r.error === "timeout") return r;
+// one more try after a rate limit, a server error or a dropped connection; a source that is still silent after 3.5 seconds is asked a second time
+// beside the first, and the first good reply counts. No read waits longer than 12 seconds.
+export async function getJson(fetchFn, url, timeoutMs = 12000) {
+  timeoutMs = Math.min(timeoutMs, 12000);
+  const poor = (r) => r.status === 429 || r.status >= 500 || r.status === 0;
+  const first = getOnce(fetchFn, url, timeoutMs); let timer;
+  const early = await Promise.race([first, new Promise((k) => { timer = setTimeout(k, 3500, null); })]); clearTimeout(timer);
+  if (!early) { const second = getOnce(fetchFn, url, timeoutMs - 3500); const r = await Promise.race([first, second]); return poor(r) ? Promise.all([first, second]).then((both) => both.find((x) => !poor(x)) || both[0]) : r; }
+  if (!poor(early) || early.error === "timeout") return early;
   await new Promise((k) => setTimeout(k, 700));
   const again = await getOnce(fetchFn, url, timeoutMs);
   if (again.status !== 429) return again;
@@ -38,7 +42,7 @@ async function getOnce(fetchFn, url, timeoutMs) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetchFn(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: ctl.signal });
+    const r = await fetchFn(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: ctl.signal, ...(/geocoding-api/.test(url) ? { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 86400, "300-599": 0 } } } : {}) }); // where a place lies does not change
     const text = await r.text();
     let json = null;
     try { json = JSON.parse(text); } catch { /* not JSON */ }
