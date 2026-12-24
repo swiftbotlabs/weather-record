@@ -21,3 +21,9 @@ test("a snapshot is scored for the figure that was asked about", () => {
   const c = readClaim("Did the low verify within 1 °C in Tartu on 9 May 2026? FORECAST AS ISSUED Run initialized: 2026-05-08T00:00 UTC (lead 1 day) Valid 2026-05-09: high 15.1 C, low 4.4 C, rain 0.0 mm, max wind 11 km/h");
   assert.deepEqual([c.d, c.F.map((x) => x.k), c.tolC], ["2026-05-09", ["low"], 1]);
   assert.equal(readClaim("What was the high in Tartu on 9 May 2026?"), null); });
+test("a stated wet-day limit judges rain as wet or dry, whatever the amounts", () => {
+  const o = { high: 14.2, low: 7.9, rain: 9.4 }, rain = (q, x = o) => scoreClaim(readClaim(q), x, "Porto").parts.find((p) => p.k === "rain").ok;
+  const q = (rule) => `Forecast for Porto on 3 November 2026: high 14 °C, low 8 °C, rain 2.5 mm. How did it verify (±2 °C, ${rule})?`;
+  for (const rule of ["1 mm wet-day limit", "a rain day means 1 mm or more", "wet-day threshold of 1 mm", "wet means 1 mm or more", "rain counts if the wet/dry side of 1 mm is right"]) { assert.equal(rain(q(rule)), true, rule); assert.equal(rain(q(rule), { ...o, rain: 0.4 }), false, rule); }
+  assert.equal(rain("Forecast for Porto on 3 November 2026: high 14 °C, low 8 °C, rain 2.5 mm. Did it verify within 2 °C?"), false);
+});
