@@ -44,6 +44,12 @@ day after"), a day already past, and a pasted forecast table, and adds the parts
 feels-like, snow, humidity, the window and the source (`src/outlook.js`). Also read: two places compared ("Is it colder in Oslo or
 Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
 
+The kind of answer follows the question, whichever route it came to (`src/aim.js`): a past day is read from the record, a day to
+come is forecast. Holidays and "three days ago" become dates. One hour ("at noon tomorrow") gets that hour. A month without a year is
+answered with its average over the last ten years, and "warmer than usual?" compares with it. "How accurate was yesterday's forecast?"
+with no figures given is scored with the forecast Open-Meteo had made a day ahead. Sunrise and sunset are read as well. Weather words ("What is wind
+chill?") are explained from a handwritten table (`src/terms.js`).
+
 ## Sources
 
 - **Places:** Open-Meteo geocoding (GeoNames). The most populous match wins; a country or US state narrows it
@@ -51,6 +57,7 @@ Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
 - **Now and forecast:** Open-Meteo forecast API (national weather-service models, best match for the place).
 - **Past days:** Open-Meteo's historical archive, its best match for the place (reanalysis and weather-service analyses), up to
   yesterday. ERA5 alone is read when the question names ERA5 without Open-Meteo's archive. The forecast service's own past-day analysis stands in for a day the archive lacks.
+- **Forecasts made earlier:** Open-Meteo's previous model runs, one day ahead, for days since February 2024.
 - **US stations:** when a question names an airport or station in the United States, the reading comes from the Applied Climate
   Information System (ACIS). If it does not reply, the answer names the archive as the record used.
 - **Dates:** ISO dates, written dates ("December 1, 2026", "1 Dec 2026"), "yesterday", "3 days ago", "last Monday".
@@ -58,7 +65,7 @@ Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
 ## When a language model is used
 
 Most answers involve no language model: the sentence is a fixed template filled with the figures read from Open-Meteo.
-`/v1/temperature` never uses one.
+A question about the weather now never uses one.
 
 A forecast check of the kinds listed above is scored in code; `details.method` is then `record + arithmetic in code`.
 

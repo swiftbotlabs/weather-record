@@ -2,13 +2,15 @@
 // (WEATHER_CHECK_TEMPERATURE, WEATHER_FORECAST_GENERAL, WEATHER_FORECAST_VERIFY_GENERAL).
 import { metered, bodyOf } from "./budget.js";
 export { Budget } from "./budget.js"; // the daily limit on model calls
-import { check, current, forecast, verify, VERSION } from "./core.js";
+import { check, current, forecast, sun, verify, VERSION } from "./core.js";
 import { noSuchDate } from "./check.js";
 import { MINER_YAML } from "./yaml.js";
 import { MINER_YAML_V2 } from "./yaml_v2.js";
 import { MINER_YAML_V1 } from "./yaml_v1.js"; // the text whose hash was registered first; its URL must keep serving it unchanged
 import { PAGE } from "./page.js";
 import { isScenario, judge } from "./judge.js";
+import { kindOf, worded } from "./aim.js";
+import { TERMS, meaning } from "./terms.js";
 
 const SIGNALS = [/\b(umbrella|should (i|we)|plan|event|wedding|match|flight|frost|freez\w*|heat ?wave|storm|warning|accura\w*|verif\w*|compare|forecast (said|predicted|called|was)|predicted|error|bias|within \d|threshold|cut-?off|if it rains|chance of)\b/i];
 const SYSTEM = {
@@ -62,11 +64,13 @@ export default {
   async fetch(request, env0, ctx) {
     const env = metered(env0, request);
     const url = new URL(request.url);
-    const p = url.pathname.replace(/\/+$/, "") || "/";
+    const asked = url.pathname.replace(/\/+$/, "") || "/", p = asked;
     if (request.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
-    if (ROUTES[p]) {
-      const [fn, maxAge] = ROUTES[p];
-      const q = await params(request, url);
+    if (ROUTES[asked]) {
+      const q = await params(request, url), said = String(q.query || q.q || ""), word = !(q.location || q.city || q.place || q.date) && meaning(said, TERMS);
+      if (word) return json({ status: "ok", answer: word, confidence: 0.95, source: "standard definitions, written into this service", version: VERSION }, 200, 3600);
+      if (said && said.length < 200) q[q.query ? "query" : "q"] = worded(said, Date.now());
+      const p = said.length < 200 && !noSuchDate(said) ? kindOf(asked, q, Date.now()) : asked, SUN = said.length < 130 && /\b(?:sun ?sets?|sun ?rises?|daylight|day length|get dark|sun (?:go|goes|come|comes) (?:up|down))\b/i.test(said), [fn, maxAge] = SUN ? [sun, 900] : ROUTES[p];
       let out;
       try {
         // a forecast the question spells out (days, figures, tolerance) is scored in code; anything else goes on below

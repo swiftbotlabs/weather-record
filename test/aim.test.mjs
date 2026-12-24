@@ -1,0 +1,15 @@
+// The kind of answer follows the question: a past day is never answered with today's weather, a day to come never with yesterday's.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { asksHowGood, kindOf, lastWeekend, usualMonth, worded } from "../src/aim.js";
+import { TERMS, meaning } from "../src/terms.js";
+const NOW = Date.parse("2026-12-24T12:00:00Z"), k = (r, query) => kindOf(`/v1/${r}`, { query }, NOW).slice(4);
+test("the weather now stays the weather now", () => { for (const q of ["How hot is it in Cairo?", "Is it raining in Bergen now?", "Temperature in Lima", "Is it colder in Riga or Tallinn right now?"]) assert.equal(k("temperature", q), "temperature", q); });
+test("a past day asked at the current-weather route is read from the record", () => { for (const q of ["How hot was it in Cairo yesterday?", "Did it rain in Bergen last Friday?", "Hottest day in Lima in March 2023?", "Temperature in Riga on 2025-03-02"]) assert.equal(k("temperature", q), "verify", q); });
+test("a day to come is a forecast, at every route", () => { for (const r of ["temperature", "verify"]) for (const q of ["Will it rain in Bergen tomorrow?", "Weather in Lima this weekend?", "Will it snow in Riga next week?"]) assert.equal(k(r, q), "forecast", q); });
+test("a list of dated figures is not turned into a forecast", () => assert.equal(k("verify", "Fri 4 Dec 3.5; Sat 5 Dec 0.7. Those are the lows forecast for Riga. Which verified?"), "verify"));
+test("holidays and days counted back become dates", () => { assert.match(worded("How cold was it in Riga on Christmas 2024?", NOW), /2024-12-25/); assert.match(worded("Did it rain in Lima three days ago?", NOW), /2026-12-21/); assert.match(worded("Temperature in Cork on Boxing Day 2025?", NOW), /2025-12-26/); assert.equal(worded("Christmas market weather in Vienna tomorrow", NOW), "Christmas market weather in Vienna tomorrow"); });
+test("last weekend is Saturday and Sunday", () => { const w = lastWeekend("How cold was it in Riga last weekend?", NOW); assert.equal(w.from, "2026-12-19"); assert.equal(w.to, "2026-12-20"); });
+test("a month without a year is the usual month", () => { assert.equal(usualMonth("Average temperature in Lima in July?", NOW).month, 7); assert.equal(usualMonth("What was the temperature in Lima in July 2024?", NOW), null); assert.equal(usualMonth("Was last month colder than usual in Riga?", NOW).month, 11); });
+test("a question about how good a forecast was, with no figures given", () => { assert.ok(asksHowGood("How accurate was yesterday's forecast for Riga?")); assert.ok(!asksHowGood("Was the forecast of 12 °C for Riga right?")); assert.ok(!asksHowGood("Forecast verify for Riga: what were the actual temperatures?")); });
+test("weather words are explained", () => { assert.match(meaning("What is wind chill?", TERMS), /bare skin/); assert.match(meaning("What's the difference between a flood watch and a flood warning?", TERMS), /act now/); assert.equal(meaning("What is the humidity in Lima?", TERMS), null); });
