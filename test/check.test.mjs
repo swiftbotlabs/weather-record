@@ -46,7 +46,7 @@ test("places come out of the question", () => {
 });
 test("the record is asked for by name (ERA5) and a missing day gives no score", async () => {
   const urls = []; const f = (nul) => async (u) => { urls.push(String(u)); const j = /geocoding/.test(u) ? { results: [{ name: "Lodz", country: "Poland", latitude: 51.8, longitude: 19.5, timezone: "Europe/Warsaw" }] } : { daily: { time: ["2026-07-14"], temperature_2m_max: [nul ? null : 26.4], temperature_2m_min: [15], precipitation_sum: [0] } }; return new Response(JSON.stringify(j)); };
-  const q = { query: "A forecast gave a high of 24.1 °C for Lodz, Poland on 2026-07-14. Did it verify within 1.5 °C?" }, now = Date.parse("2026-12-01T00:00:00Z");
-  const o = await check(f(false), q, now); assert.equal(o.verdict, "missed"); assert.ok(urls.some((u) => /archive-api.*models=era5/.test(u)));
-  assert.equal(await check(f(true), q, now), null);
+  const q = { query: "A forecast gave a high of 24.1 °C for Lodz, Poland on 2026-07-14. Did it verify against the ERA5 reanalysis within 1.5 °C?" }, now = Date.parse("2026-12-01T00:00:00Z");
+  const o = await check(f(false), q, now); assert.equal(o.verdict, "not verified"); assert.ok(urls.some((u) => /archive-api.*models=era5/.test(u)));
+  assert.equal((await check(f(true), q, now)).status, "error");
 });

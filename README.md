@@ -21,12 +21,14 @@ gives no figure. When a weather service does not answer, the reply names the par
 ## Checking a forecast
 
 `GET /v1/verify?query=<the question as asked>` also reads the forecast out of the question and scores it against the
-record, in code (`src/check.js`):
+record, in code (`src/claim.js` and `src/check.js`):
 
 - one high or low against a tolerance, in °C or °F;
 - high, low and rain together, each passed or failed;
 - a run of days: which ones verified, or the mean error and the worst day;
 - two forecasts of the same day: which was closer;
+- a pasted snapshot or table, or the observed figures given in the question itself;
+- a rule stated in the question ("within 25% or 1 mm, whichever is larger");
 - rain or no rain, and frost or no frost.
 
 Errors are forecast minus observed. The comparison figures are in `details.comparison`, the observations in
@@ -37,7 +39,9 @@ A check with a high and a low but no tolerance is scored at 2 °C (about 4 °F),
 ## Short everyday questions
 
 A short `query` gets a short answer, in code (`src/plain.js`), about the time it names: "tomorrow", "tonight", "Friday",
-"this weekend" or a date, by the place's own calendar. Also read: two places compared ("Is it colder in Oslo or
+"this weekend" or a date, by the place's own calendar. It also reads a stretch of hours ("8 AM tomorrow until 8 AM the
+day after"), a day already past, and a pasted forecast table, and adds the parts asked for: gusts, wind direction,
+feels-like, snow, humidity, the window and the source (`src/outlook.js`). Also read: two places compared ("Is it colder in Oslo or
 Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
 
 ## Sources
@@ -45,8 +49,10 @@ Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
 - **Places:** Open-Meteo geocoding (GeoNames). The most populous match wins; a country or US state narrows it
   ("Paris, US", "Austin, TX", "London, Canada"). `lat,lon` is used as given.
 - **Now and forecast:** Open-Meteo forecast API (national weather-service models, best match for the place).
-- **Past days:** the ERA5 reanalysis (asked for by name, not Open-Meteo's default blend) for days older than about six days; the forecast service's own past-day
-  analysis for the last few days, before ERA5 is published.
+- **Past days:** Open-Meteo's historical archive, its best match for the place (reanalysis and weather-service analyses), up to
+  yesterday. ERA5 alone is read when the question names ERA5 without Open-Meteo's archive. The forecast service's own past-day analysis stands in for a day the archive lacks.
+- **US stations:** when a question names an airport or station in the United States, the reading comes from the Applied Climate
+  Information System (ACIS). If it does not reply, the answer names the archive as the record used.
 - **Dates:** ISO dates, written dates ("December 1, 2026", "1 Dec 2026"), "yesterday", "3 days ago", "last Monday".
 
 ## When a language model is used

@@ -61,7 +61,7 @@ test("forecast: high, low, highest chance of rain, prevailing and worst conditio
   assert.match(log.at(-1), /forecast_hours=240&/, "window capped at 240 h");
 });
 
-test("past day: ERA5 archive for older days, the forecast service's past days for the last few", async () => {
+test("past day: the archive, ERA5 alone when it is named, and the forecast service for a day the archive lacks", async () => {
   const day = { time: ["2026-12-01"], temperature_2m_max: [13.1], temperature_2m_min: [10.5], precipitation_sum: [7.8], weather_code: [55], wind_speed_10m_max: [21.2] };
   const log = [];
   const f = mockFetch([geo, [/archive-api/, 200, { daily: day }], [/api\.open-meteo\.com\/v1\/forecast.*daily=/, 200, { daily: { ...day, time: ["2026-12-16"] } }]], log);
@@ -69,9 +69,12 @@ test("past day: ERA5 archive for older days, the forecast service's past days fo
   assert.equal(a.date, "2026-12-01");
   assert.equal(a.temp_max_c, 13.1);
   assert.equal(a.condition, "dense drizzle");
-  assert.match(a.source, /ERA5/);
+  assert.match(a.source, /weather archive/); assert.ok(!/models=/.test(log.at(-1)));
+  assert.match((await verify(f, { query: "ERA5 record for London on 2026-12-01" }, NOW)).source, /^ERA5/); assert.match(log.at(-1), /models=era5/);
+  await verify(f, { location: "London", date: "December 1, 2026" }, NOW);
   assert.match(log.at(-1), /archive-api.*start_date=2026-12-01&end_date=2026-12-01/);
-  const b = await verify(f, { location: "London", date: "2 days ago" }, NOW);
+  const g = mockFetch([geo, [/archive-api/, 200, { daily: { time: ["2026-12-16"] } }], [/api\.open-meteo\.com\/v1\/forecast.*daily=/, 200, { daily: { ...day, time: ["2026-12-16"] } }]], log);
+  const b = await verify(g, { location: "London", date: "2 days ago" }, NOW);
   assert.match(log.at(-1), /api\.open-meteo\.com\/v1\/forecast.*start_date=2026-12-16/);
   assert.match(b.source, /recent past days/);
 });

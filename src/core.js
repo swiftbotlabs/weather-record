@@ -3,7 +3,9 @@
 import { parsePeriod } from "./period.js";
 import { saySpan, spanIn } from "./range.js";
 import { datesIn, placesIn, readCheck, scoreCheck } from "./check.js";
-import { localNow, sayForecast, sayNow, sayPast, sayDays, sayTwo, twoDays, twoPlaces, whichDay, whichDays } from "./plain.js";
+import { compass, convert, givenFields, givenTable, meanDirection, stretch, wants } from "./outlook.js";
+import { longDay, readClaim, scoreClaim, validDays } from "./claim.js";
+import { deg, localNow, sayForecast, sayNow, sayPast, sayDays, sayTwo, twoDays, twoPlaces, whichDay, whichDays } from "./plain.js";
 
 export const VERSION = "1.3.0";
 const UA = "weather-record/1.0";
@@ -86,9 +88,11 @@ export async function locate(fetchFn, raw) {
 async function whereIs(fetchFn, req) {
   const given = req.location || req.city || req.place;
   if (given) return locate(fetchFn, given);
-  const text = String(req.query || req.q || ""), ll = text.match(/(-?\d{1,2}\.\d+)\s*°?\s*([NS])?\s*,\s*(-?\d{1,3}\.\d+)\s*°?\s*([EW])?/);
-  if (ll) return locate(fetchFn, `${ll[2] === "S" ? -ll[1] : ll[1]}, ${ll[4] === "W" ? -ll[3] : ll[3]}`);
-  const names = placesIn(text);
+  const text = String(req.query || req.q || ""), lb = text.match(/latitude\s*:?\s*(-?\d{1,2}\.\d+)[^\d-]{1,14}longitude\s*:?\s*(-?\d{1,3}\.\d+)/i), ll = lb ? null : text.match(/(?<![\d,.])(-?\d{1,2}\.\d+)\s*°?\s*([NS])?\s*,\s*(-?\d{1,3}\.\d+)\s*°?\s*([EW])?(?![\d,]\d?)/), names = placesIn(text);
+  if (lb || ll) { // the stated point is read; a place named beside it lends its name when it lies there
+    const at = await locate(fetchFn, lb ? `${lb[1]}, ${lb[2]}` : `${ll[2] === "S" ? -ll[1] : ll[1]}, ${ll[4] === "W" ? -ll[3] : ll[3]}`); if (!at.ok) return at;
+    for (const n of names.slice(0, 4)) { const p = await locate(fetchFn, n); if (p.ok && Math.abs(p.lat - at.lat) < 1 && Math.abs(p.lon - at.lon) < 1.5) return { ...at, name: p.name, timezone: p.timezone, country_code: p.country_code }; if (p.down) break; }
+    return at; }
   let first = null;
   for (const n of names.slice(0, 3)) {
     const p = await locate(fetchFn, n);
@@ -116,7 +120,7 @@ const whole = (d, i) => Boolean(d && ["temperature_2m_max", "temperature_2m_min"
 async function dayPair(fetchFn, req, nowMs, t0) {
   if (req.solo || req.date || req.day) return null; const text = asked(req), guess = twoDays(text, "2000-01-01", datesIn(text)); if (!guess) return null;
   const p = await whereIs(fetchFn, req); if (!p.ok) return null; const today = localNow(p, nowMs).day, [A, B] = twoDays(text, today, datesIn(text)), daily = "daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&wind_speed_unit=kmh", age = (d) => (Date.parse(today) - Date.parse(d)) / 864e5; if ([A, B].some((x) => age(x.d) < -15)) return null;
-  const read = async (x) => { const r = await getJson(fetchFn, age(x.d) > 85 ? `https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=${x.d}&end_date=${x.d}&timezone=${encodeURIComponent(p.timezone || "auto")}&models=era5&${daily}` : forecastUrl(p, `${daily}&start_date=${x.d}&end_date=${x.d}`), 25000), d = r.ok && r.json.daily; return whole(d, 0) ? { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0], mm: d.precipitation_sum[0], wind: d.wind_speed_10m_max[0] } : null; };
+  const read = async (x) => { const r = await getJson(fetchFn, age(x.d) > 2 ? archiveUrl(p, x.d, x.d, pureEra(text), daily) : forecastUrl(p, `${daily}&start_date=${x.d}&end_date=${x.d}`), 25000), d = r.ok && r.json.daily; return whole(d, 0) ? { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0], mm: d.precipitation_sum[0], wind: d.wind_speed_10m_max[0] } : null; };
   const [a, b] = await Promise.all([read(A), read(B)]); if (!a || !b) { const x = a ? B : A; return { status: "error", location: p.name, date: x.d, temp_max_c: null, confidence: 0, version: VERSION, plain: true, answer: `Not answered: the weather for ${p.name} on ${x.d} could not be read just now, so the two days cannot be compared. No figure is given rather than a guess.`, latency_ms: Date.now() - t0 }; }
   return { status: "ok", location: p.name, date: `${A.d}; ${B.d}`, temp_max_c: r1(a.max), temp_min_c: r1(a.min), first_day: { date: A.d, ...a }, second_day: { date: B.d, ...b }, source: "Open-Meteo daily figures", source_url: "https://open-meteo.com/en/docs", confidence: 0.85, version: VERSION, plain: true, answer: sayDays(text, p.name, A, B, a, b, today), latency_ms: Date.now() - t0 };
 }
@@ -140,6 +144,7 @@ export async function current(fetchFn, req, nowMs = Date.now()) {
   };
   out.time_zone_short = tz;
   out.answer = sayNow(asked(req), p.name, { temp: out.temperature_c, feels: out.feels_like_c, hum: out.humidity_pct, wind: out.wind_kmh, code: c.weather_code, cond: out.condition, time: String(c.time).slice(11, 16) });
+  if (/\b(?:timestamp|time ?stamp|source|observed at)\b/i.test(asked(req))) out.answer += ` Read for ${String(c.time).replace("T", " ")} ${tz}; source: Open-Meteo.`;
   out.plain = true;
   out.latency_ms = Date.now() - t0;
   return out;
@@ -156,21 +161,26 @@ function windowIn(text) {
 export async function forecast(fetchFn, req, nowMs = Date.now()) {
   const t0 = Date.now(), two = (await dayPair(fetchFn, req, nowMs, t0)) || (await both(fetchFn, req, nowMs, forecast, "temp_max_c", "next"));
   if (two) return two;
+  const text = asked(req), toldAt = (placesIn(text.split(/\bIssued forecast snapshot\b|\bhour_utc\b/i)[0])[0] || "").replace(/^Open-Meteo\s*/, ""), told = !req.location && (givenTable(text, toldAt) || givenFields(text, toldAt) || (convert(text) && { answer: convert(text) }));
+  if (told) return { status: "ok", location: placesIn(text)[0] || null, temp_max_c: told.max ?? null, temp_min_c: told.min ?? null, precipitation_mm: told.mm ?? null, wind_gust_kmh: told.gust ?? null, source: "the figures in the question", confidence: 0.95, version: VERSION, plain: true, answer: told.answer, latency_ms: Date.now() - t0 };
+  if (!req.solo && /\b(?:right now|currently|current (?:sky|conditions?|weather|temperature))\b/i.test(text) && !/\b(?:forecast|tonight|tomorrow|next|outlook|later|coming|week|highs?|lows?|max\w*|min\w*)\b/i.test(text)) return current(fetchFn, req, nowMs); // the weather now, asked at the forecast's door
   const p = await whereIs(fetchFn, req);
-  const given = req.window_hours || req.hours, now = p.ok ? localNow(p, nowMs) : null, dy = p.ok && !given ? whichDays(asked(req), now, datesIn(asked(req))) : null;
+  const given = req.window_hours || req.hours, now = p.ok ? localNow(p, nowMs) : null, win = p.ok && !given ? stretch(text, now, nowMs, p) : null, dy = win ? { from: win.from, to: win.to, label: win.label } : p.ok && !given ? whichDays(asked(req), now, datesIn(asked(req))) : null, W = wants(text);
+  if (dy?.today && /\b(?:max\w*|min\w*|highs?|lows?|sum|total|daily|today's)\b/i.test(text)) dy.today = false; // the whole day's figures, not only what is left of it
   let hours = parseInt(req.window_hours || req.hours || windowIn(req.query || req.q), 10);
   const pickDay = /\b(which|what) (is the |will be the )?(\w+ )?day\b|\b(best|driest|warmest|hottest|coldest|wettest|windiest|calmest) day\b/i.test(asked(req)) && !given;
   if (!Number.isFinite(hours) || hours < 1) hours = 24; if (pickDay && hours < 48) hours = 168;
   hours = Math.min(240, hours);
   if (!p.ok) return { status: p.down ? "error" : "not_found", location: req.location || null, temp_max_c: null, confidence: 0, answer: `Not answered: ${p.reason}. No forecast is given rather than a guess.`, latency_ms: Date.now() - t0, version: VERSION };
-  const td = new Date(nowMs).toISOString().slice(0, 10), far = !given && datesIn(asked(req)).find((d) => (Date.parse(d) - Date.parse(td)) / 864e5 > 15);
+  const td = new Date(nowMs).toISOString().slice(0, 10), far = !given && !win && datesIn(asked(req)).find((d) => (Date.parse(d) - Date.parse(td)) / 864e5 > 15);
   if (far) return { status: "not_found", location: p.name, temp_max_c: null, confidence: 0.8, plain: true, answer: `No forecast exists yet for ${p.name} on ${far}: forecasts reach only 16 days ahead. Ask again closer to the day.`, latency_ms: Date.now() - t0, version: VERSION };
-  const r = await getJson(fetchFn, forecastUrl(p, `hourly=temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m&${dy ? `start_date=${dy.from}&end_date=${dy.to}` : `forecast_hours=${hours}`}&wind_speed_unit=kmh`));
+  const r = await getJson(fetchFn, forecastUrl(p, `hourly=temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m${W.dir ? ",wind_direction_10m" : ""}${W.feels ? ",apparent_temperature" : ""}${W.hum ? ",relative_humidity_2m" : ""}&${dy ? `start_date=${dy.from}&end_date=${dy.to}` : `forecast_hours=${hours}`}&wind_speed_unit=kmh`));
   let h = r.ok && r.json.hourly;
   if (h && h.time) { // an hour with an empty cell is left out, and a forecast mostly made of them is not given
     const good = h.time.map((_, i) => i).filter((i) => ["temperature_2m", "precipitation", "weather_code", "wind_speed_10m"].every((k) => Number.isFinite(h[k]?.[i])));
     if (good.length < h.time.length * 0.75) h = null; else if (good.length < h.time.length) for (const k of Object.keys(h)) h[k] = good.map((i) => h[k][i]);
   }
+  if (h && h.time && win) { const keep = h.time.map((t, i) => (t.slice(0, 13) >= win.lo && t.slice(0, 13) <= win.hi ? i : -1)).filter((i) => i >= 0); if (keep.length) for (const k of Object.keys(h)) h[k] = keep.map((i) => h[k][i]); }
   if (h && h.time && dy && (dy.night || dy.today)) { // tonight is 18:00 to 08:00; today is what is left of it
     const lo = dy.night ? `${dy.from}T${String(Math.max(18, now.hour)).padStart(2, "0")}` : `${dy.from}T${String(now.hour).padStart(2, "0")}`, hi = dy.night ? `${dy.to}T08` : `${dy.to}T23`, keep = h.time.map((t, i) => (t.slice(0, 13) >= lo && t.slice(0, 13) <= hi ? i : -1)).filter((i) => i >= 0);
     if (keep.length) for (const k of Object.keys(h)) h[k] = keep.map((i) => h[k][i]);
@@ -199,6 +209,20 @@ export async function forecast(fetchFn, req, nowMs = Date.now()) {
   const top = (k) => r1(Math.max(0, ...(h[k] || []).filter((x) => x != null)));
   out.snowfall_cm = r1((h.snowfall || []).reduce((a, x) => a + (x || 0), 0)); out.wind_gust_kmh = top("wind_gusts_10m");
   out.answer = sayForecast(asked(req), p.name, dy ? dy.label : hours % 24 === 0 && hours > 24 ? `over the next ${hours / 24} days` : `over the next ${hours} hours`, { max: out.temp_max_c, min: out.temp_min_c, mm: out.precipitation_mm, prob: out.precipitation_probability_pct, snow: out.snowfall_cm, wind: out.wind_max_kmh, gust: out.wind_gust_kmh, cond, storm: worst >= 95 });
+  { // the parts asked for that the sentence does not hold yet
+    const A = out.answer, add = [], n = (k) => (h[k] || []).filter((x) => Number.isFinite(x));
+    if (W.temp && !/ °[CF]/.test(A)) add.push(`high ${deg(out.temp_max_c, text)}, low ${deg(out.temp_min_c, text)}`); if (W.rain && !/ mm/.test(A)) add.push(`rain chance ${out.precipitation_probability_pct == null ? "not published" : `up to ${out.precipitation_probability_pct}%`}, about ${out.precipitation_mm} mm`);
+    if (W.snow && !/snow/i.test(A)) add.push(out.snowfall_cm > 0 ? `about ${out.snowfall_cm} cm of snow` : "no snow"); else if (W.snow && out.snowfall_cm > 0 && !/ cm/.test(A)) add.push(`about ${out.snowfall_cm} cm of snow`);
+    if (W.wind && !/km\/h/.test(A)) add.push(`wind up to ${out.wind_max_kmh} km/h`); if (W.gust && !/gusts/.test(A)) add.push(`gusts to ${out.wind_gust_kmh} km/h`);
+    if (W.dir) { const d = meanDirection(h.wind_direction_10m || [], h.wind_speed_10m); if (d != null) { out.wind_direction_deg = Math.round(d); add.push(`wind mostly from the ${compass(d)} (${Math.round(d)}°)`); } }
+    if (W.feels && n("apparent_temperature").length) { const a = n("apparent_temperature"); out.feels_like_min_c = r1(Math.min(...a)); out.feels_like_max_c = r1(Math.max(...a)); add.push(`feels like ${deg(out.feels_like_min_c, text)} to ${deg(out.feels_like_max_c, text)}`); }
+    if (W.hum && n("relative_humidity_2m").length) add.push(`humidity ${Math.min(...n("relative_humidity_2m"))} to ${Math.max(...n("relative_humidity_2m"))}%`); if (W.cond && !A.includes(cond)) add.push(cond);
+    if (/\bweather code\b/i.test(text)) add.push(`WMO weather code ${main}${worst !== main ? `, at worst ${worst}` : ""}`);
+    if (add.length) out.answer = `${A} ${add.join(", ").replace(/^./, (c) => c.toUpperCase())}.`;
+    if (/\b(?:time window|valid period|validity|issue time|timestamp|note the (?:time|window))\b/i.test(text)) out.answer += ` Window: ${h.time[0].replace("T", " ")} to ${h.time.at(-1).replace("T", " ")} local time.`;
+    if (/\b(?:cite|source)\b/i.test(text)) out.answer += " Source: Open-Meteo, national weather-service models.";
+    if (win?.past) { out.past = true; out.answer += " That time is over; these are the model's figures on record for it."; }
+  }
   out.plain = true;
   out.latency_ms = Date.now() - t0;
   return out;
@@ -208,43 +232,44 @@ export async function forecast(fetchFn, req, nowMs = Date.now()) {
 async function overSpan(fetchFn, req, p, span, nowMs, t0) {
   const base = { location: p.name, date: `${span.from} to ${span.to}`, version: VERSION, plain: true }, today = Date.parse(new Date(nowMs).toISOString().slice(0, 10)), age = (d) => Math.round((today - Date.parse(d)) / 864e5);
   if (span.future) return { ...base, status: "not_found", temp_max_c: null, confidence: 0.8, answer: `There is no record for ${p.name} ${span.label} yet: it is in the future.`, latency_ms: Date.now() - t0 };
-  const daily = "daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&wind_speed_unit=kmh", edge = new Date(today - 6 * 864e5).toISOString().slice(0, 10), recent = age(span.from) <= 85;
-  const a = recent ? await getJson(fetchFn, forecastUrl(p, `${daily}&start_date=${span.from}&end_date=${span.to}`)) : await getJson(fetchFn, `https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=${span.from}&end_date=${span.to < edge ? span.to : edge}&timezone=${encodeURIComponent(p.timezone || "auto")}&models=era5&${daily}`, 25000);
+  const daily = "daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&wind_speed_unit=kmh", edge = new Date(today - 2 * 864e5).toISOString().slice(0, 10), recent = age(span.from) <= 2;
+  const a = recent ? await getJson(fetchFn, forecastUrl(p, `${daily}&start_date=${span.from}&end_date=${span.to}`)) : await getJson(fetchFn, archiveUrl(p, span.from, span.to < edge ? span.to : edge, pureEra(req.query || ""), daily), 25000);
   const d = a.ok && a.json.daily, rows = d?.time ? d.time.map((t, i) => ({ d: t, max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], mm: d.precipitation_sum[i], wind: d.wind_speed_10m_max?.[i], ok: whole(d, i) })).filter((x) => x.ok) : [], unread = d?.time ? d.time.length - rows.length : 0;
   let through = "";
-  if (rows.length && !recent && span.to > edge) { // the record ends about five days back; the days since come from the forecast service
+  if (rows.length && !recent && span.to > edge) { // the record ends about two days back; the days since come from the forecast service
     const b = await getJson(fetchFn, forecastUrl(p, `${daily}&start_date=${new Date(Date.parse(edge) + 864e5).toISOString().slice(0, 10)}&end_date=${span.to}`)), e = b.ok && b.json.daily;
     (e?.time || []).forEach((t, i) => { if (whole(e, i) && t > edge) rows.push({ d: t, max: e.temperature_2m_max[i], min: e.temperature_2m_min[i], mm: e.precipitation_sum[i], wind: e.wind_speed_10m_max[i], ok: true }); });
     if (rows.at(-1).d < span.to) through = ` Days after ${rows.at(-1).d} could not be read just now.`;
   }
   if (!rows.length) return { ...base, status: "error", temp_max_c: null, confidence: 0, answer: `Not answered: no weather record was read for ${p.name} ${span.label} (HTTP ${a.status || a.error}). No figures are given rather than a guess.`, latency_ms: Date.now() - t0 };
-  return { ...base, date: `${rows[0].d} to ${rows.at(-1).d}`, status: "ok", temp_max_c: r1(Math.max(...rows.map((x) => x.max))), temp_min_c: r1(Math.min(...rows.map((x) => x.min))), precipitation_mm: r1(rows.reduce((s, x) => s + x.mm, 0)), days_read: rows.length, source: recent ? "Open-Meteo recent past days (weather-service model analysis)" : `ERA5 reanalysis (Open-Meteo archive)${rows.at(-1).d > edge ? ", the last days from Open-Meteo's weather-service analysis" : ""}`, source_url: "https://open-meteo.com/en/docs/historical-weather-api", confidence: 0.9, answer: saySpan(req.query, p.name, span.label, rows) + (unread ? ` The record holds no figures for ${unread} of the ${d.time.length} days.` : "") + through, latency_ms: Date.now() - t0 };
+  return { ...base, date: `${rows[0].d} to ${rows.at(-1).d}`, status: "ok", temp_max_c: r1(Math.max(...rows.map((x) => x.max))), temp_min_c: r1(Math.min(...rows.map((x) => x.min))), precipitation_mm: r1(rows.reduce((s, x) => s + x.mm, 0)), days_read: rows.length, source: recent ? "Open-Meteo recent past days (weather-service model analysis)" : `${pureEra(req.query || "") ? "ERA5 reanalysis (Open-Meteo archive)" : "Open-Meteo weather archive (reanalysis)"}${rows.at(-1).d > edge ? ", the last days from Open-Meteo's weather-service analysis" : ""}`, source_url: "https://open-meteo.com/en/docs/historical-weather-api", confidence: 0.9, answer: saySpan(req.query, p.name, span.label, rows) + (unread ? ` The record holds no figures for ${unread} of the ${d.time.length} days.` : "") + through, latency_ms: Date.now() - t0 };
 }
 
 // ---------- what the weather was on a past day ----------
 export async function verify(fetchFn, req, nowMs = Date.now()) {
+  if (!req.date && !req.day && !datesIn(asked(req)).length && /\b(?:forecast|outlook)\b/i.test(asked(req)) && /\b(?:current|today|tonight|tomorrow|next|upcoming|coming|this week)\b/i.test(asked(req)) && !/\b(?:verif\w*|accura\w*|was|were|did|right|correct|yesterday|last)\b/i.test(asked(req))) return forecast(fetchFn, req, nowMs); // a plain request for a forecast
   const t0 = Date.now(), two = (await dayPair(fetchFn, req, nowMs, t0)) || (await both(fetchFn, req, nowMs, verify, "temp_max_c", "past"));
   if (two) return two;
   const p = await whereIs(fetchFn, req);
   const span = p.ok && !req.date && !req.day && !datesIn(req.query).length ? spanIn(req.query, nowMs) : null;
   if (span) return overSpan(fetchFn, req, p, span, nowMs, t0);
-  const per = parsePeriod(req.date || req.day || datesIn(req.query)[0] || (String(req.query || "").match(/\b(yesterday|\d+ days? ago|last (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i) || ["yesterday"])[0], nowMs);
+  const per = parsePeriod(req.date || req.day || validDays(req.query)[0] || datesIn(req.query)[0] || (String(req.query || "").match(/\b(yesterday|\d+ days? ago|last (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i) || ["yesterday"])[0], nowMs);
   const day = per.to; // a single day; for a range, its last day
   if (!p.ok) return { status: p.down ? "error" : "not_found", location: req.location || null, date: day, temp_max_c: null, confidence: 0, answer: `Not answered: ${p.reason}. No figures are given rather than a guess.`, latency_ms: Date.now() - t0, version: VERSION };
   const today = new Date(nowMs).toISOString().slice(0, 10);
-  const far = datesIn(req.date || req.day || req.query)[0]; if (far && Date.parse(far) - Date.parse(today) > 15 * 864e5) return { status: "not_found", location: p.name, date: far, temp_max_c: null, confidence: 0.8, plain: true, answer: `${far} is in the future, so there is no record for ${p.name} yet, and forecasts reach only 16 days ahead.`, latency_ms: Date.now() - t0, version: VERSION };
+  const far = datesIn(req.date || req.day || "")[0] || validDays(req.query)[0]; if (far && Date.parse(far) - Date.parse(today) > 15 * 864e5) return { status: "not_found", location: p.name, date: far, temp_max_c: null, confidence: 0.8, plain: true, answer: `${far} is in the future, so there is no record for ${p.name} yet, and forecasts reach only 16 days ahead.`, latency_ms: Date.now() - t0, version: VERSION };
   const ageDays = Math.round((Date.parse(today) - Date.parse(day)) / 864e5);
   const daily = "daily=temperature_2m_max,temperature_2m_min,precipitation_sum,weather_code,wind_speed_10m_max&wind_speed_unit=kmh";
   let r, source, src;
-  if (ageDays > 6) {
-    // ERA5 reanalysis: the measured-and-modelled record, published about five days after the day
-    r = await getJson(fetchFn, `https://archive-api.open-meteo.com/v1/archive?latitude=${p.lat}&longitude=${p.lon}&start_date=${day}&end_date=${day}&timezone=${encodeURIComponent(p.timezone || "auto")}&models=era5&${daily}`, 25000);
-    source = "ERA5 reanalysis (Open-Meteo archive)";
+  if (ageDays >= 1) { // the reanalysis archive: the measured-and-modelled record
+    const era = pureEra(req.query || ""); r = await getJson(fetchFn, archiveUrl(p, day, day, era, daily), 25000);
+    source = era ? "ERA5 reanalysis (Open-Meteo archive)" : "Open-Meteo weather archive (reanalysis)";
     src = "https://open-meteo.com/en/docs/historical-weather-api";
-  } else {
-    // the last days come from the forecast service's own past days, as the reanalysis is not out yet
+  }
+  if (ageDays < 1 || (ageDays <= 6 && !whole(r?.ok && r.json.daily, 0))) {
+    // a day the archive does not have yet comes from the forecast service's own past days
     r = await getJson(fetchFn, forecastUrl(p, `${daily}&start_date=${day}&end_date=${day}`));
-    source = ageDays >= 0 ? "Open-Meteo recent past days (weather-service model analysis; the ERA5 record follows about five days later)" : "Open-Meteo forecast (the date is in the future)";
+    source = ageDays >= 0 ? "Open-Meteo recent past days (weather-service analysis)" : "Open-Meteo forecast (the date is in the future)";
     src = "https://open-meteo.com/en/docs";
   }
   const d = r.ok && r.json.daily;
@@ -264,14 +289,44 @@ export async function verify(fetchFn, req, nowMs = Date.now()) {
   return out;
 }
 
+// ---------- which record is read for a past day ----------
+const ARCHIVE = "https://archive-api.open-meteo.com/v1/archive";
+// ERA5 alone when the question names it; else the archive's best match, which also has the last days
+export const pureEra = (t) => /\bERA5\b/.test(t) && !/open-meteo (?:historical |weather )?archive|historical archive|public (?:open-meteo )?archive/i.test(String(t).replace(/single-run archive/gi, ""));
+const archiveUrl = (p, from, to, era, q) => `${ARCHIVE}?latitude=${p.lat}&longitude=${p.lon}&start_date=${from}&end_date=${to}&timezone=${encodeURIComponent(p.timezone || "auto")}${era ? "&models=era5" : ""}&${q}`;
+const NICE = (s) => String(s || "").toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\bIntl\b/, "International").replace(/\bAp\b/, "Airport");
+// United States station reports for one day (NOAA's daily record through ACIS), in °C and mm; null when there is none
+async function station(fetchFn, p, sid, d) {
+  const ask = (path, o) => getJson(fetchFn, `https://data.rcc-acis.org/${path}?params=${encodeURIComponent(JSON.stringify(o))}`, 15000), val = (x) => (x === "T" ? 0 : x === "M" || x == null || x === "" ? null : Number.isFinite(parseFloat(x)) ? parseFloat(x) : null);
+  const out = (name, id, a) => { const [h, l, r] = a.map(val), c = (f) => (f == null ? null : (f - 32) / 1.8); return h == null && l == null && r == null ? null : { name: NICE(name), id, high: c(h), low: c(l), rain: r == null ? null : r * 25.4 }; };
+  if (sid) { const r = await ask("StnData", { sid, sdate: d, edate: d, elems: "maxt,mint,pcpn", meta: "name,sids" }), a = r.ok && r.json.data?.[0]; return a ? out(r.json.meta?.name, sid, a.slice(1)) : null; }
+  if (p.country_code !== "US") return null;
+  const r = await ask("MultiStnData", { bbox: `${p.lon - 0.45},${p.lat - 0.35},${p.lon + 0.45},${p.lat + 0.35}`, date: d, elems: "maxt,mint,pcpn", meta: "name,sids,ll" }), L = (r.ok && r.json.data) || [];
+  const S = L.map((x) => ({ x, icao: x.meta.sids.map((s) => s.match(/^(K[A-Z]{3}) 5$/)?.[1]).find(Boolean), usw: x.meta.sids.map((s) => s.match(/^(USW\d{8}) 6$/)?.[1]).find(Boolean), far: Math.hypot(x.meta.ll[0] - p.lon, x.meta.ll[1] - p.lat) })).filter((s) => s.icao && s.usw && s.x.data.every((v) => v !== "M")).sort((a, b) => (/\bINT/i.test(b.x.meta.name) - /\bINT/i.test(a.x.meta.name)) || a.far - b.far)[0];
+  return S ? out(S.x.meta.name, S.usw, S.x.data) : null;
+}
+// one day's figures in °C, mm and km/h, with the name of the record
+async function dayRecord(fetchFn, p, d, text, c, nowMs) {
+  if (c?.station) { const s = await station(fetchFn, p, c.sid, d); if (s) return { ...s, source: `NOAA daily station record, ${s.name} (${s.id})`, url: "https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily" }; }
+  const q = "daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,wind_gusts_10m_max&wind_speed_unit=kmh", era = pureEra(text), read = (r) => { const x = r.ok && r.json.daily; return ["temperature_2m_max", "temperature_2m_min", "precipitation_sum"].every((k) => Number.isFinite(x?.[k]?.[0])) ? { high: x.temperature_2m_max[0], low: x.temperature_2m_min[0], rain: x.precipitation_sum[0], wind: x.wind_speed_10m_max?.[0], gust: x.wind_gusts_10m_max?.[0] } : null; };
+  const a = await getJson(fetchFn, archiveUrl(p, d, d, era, q), 25000), o = read(a); if (o) return { ...o, source: era ? "ERA5 reanalysis (Open-Meteo archive)" : "Open-Meteo weather archive (reanalysis)", url: "https://open-meteo.com/en/docs/historical-weather-api" };
+  if ((Date.parse(new Date(nowMs).toISOString().slice(0, 10)) - Date.parse(d)) / 864e5 > 6) return null; const b = read(await getJson(fetchFn, forecastUrl(p, `${q}&start_date=${d}&end_date=${d}`))); return b ? { ...b, source: "Open-Meteo recent past days (weather-service analysis)", url: "https://open-meteo.com/en/docs" } : null;
+}
 // ---------- a forecast checked against the record ----------
 // The question carries the forecast figures; the observations are read for its days, and the errors are worked out here.
 export async function check(fetchFn, req, nowMs = Date.now()) {
-  const c = readCheck(req.query || req.q);
-  if (!c) return null;
-  const t0 = Date.now();
+  const text = String(req.query || req.q || ""), c = readCheck(text), t0 = Date.now(), cl = c && ["days", "bias", "lead", "frost"].includes(c.kind) ? null : readClaim(text);
+  if (!c && !cl) return null;
   const p = await whereIs(fetchFn, req);
-  if (!p.ok) return null;
+  if (!p.ok && !cl?.obs) return null;
+  if (cl && (Date.parse(new Date(nowMs).toISOString().slice(0, 10)) - Date.parse(cl.d)) / 864e5 >= 1) {
+    const place = p.ok ? p.name : "the place named", want = cl.F.map((x) => x.k), told = cl.obs && want.every((k) => cl.obs.some((x) => x.k === k)), o = told ? { ...Object.fromEntries(cl.obs.map((x) => [x.k, x.b])), source: "the readings given in the question" } : p.ok ? await dayRecord(fetchFn, p, cl.d, text, cl, nowMs) : null;
+    if (!o) return { status: "error", location: p.name, date: cl.d, temp_max_c: null, confidence: 0, version: VERSION, answer: `Not answered: the weather record for ${place} could not be read just now, so the forecast was not scored. No figure is given rather than a guess.`, latency_ms: Date.now() - t0 };
+    const r = scoreClaim(cl, o, told ? place.split(",")[0] : place, cl.station && !told ? (/NOAA/.test(o.source) ? o.source : `${o.source}; no station report could be read`) : ""); if (r) {
+      const more = !told && /\b(?:give|report|list|state|provide|what (?:was|were))\b[^.?]*\b(?:highs?|lows?|max\w*|min\w*|precip\w*|rain\w*)\b/i.test(text) && ["high", "low", "rain"].filter((k) => new RegExp(`\\b(?:give|report|list|state|provide|what (?:was|were))\\b[^.?]*\\b(?:${{ high: "highs?|max\\w*", low: "lows?|min\\w*", rain: "precip\\w*|rain\\w*" }[k]})\\b`, "i").test(text) && !want.includes(k) && Number.isFinite(o[k])), say = { high: () => `high ${r1(o.high)} °C`, low: () => `low ${r1(o.low)} °C`, rain: () => `precipitation ${r1(o.rain)} mm` };
+      return { status: "ok", location: place, date: cl.d, temp_max_c: r1(o.high), temp_min_c: r1(o.low), precipitation_mm: r1(o.rain), answer: r.answer + (more?.length ? ` Also observed: ${more.map((k) => say[k]()).join(", ")}.` : ""), verdict: r.verdict, comparison: r.parts.map(({ txt, ...x }) => x), note: `Observations: ${o.source}. Errors are forecast minus observed, in °C, mm and km/h.`, source: o.source, source_url: o.url, method: "record + arithmetic in code", confidence: 0.9, version: VERSION, latency_ms: Date.now() - t0 }; }
+  }
+  if (!c || !p.ok) return null;
   const ds = c.days ? c.days.map((x) => x.d).sort() : [c.d], from = ds[0], to = ds[ds.length - 1];
   const age = (d) => Math.round((Date.parse(new Date(nowMs).toISOString().slice(0, 10)) - Date.parse(d)) / 864e5);
   if (age(to) < 1) return null;

@@ -30,7 +30,7 @@ export function noSuchDate(text) {
   return null;
 }
 
-const NOT_PLACE = new RegExp(`^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December|I|A|An|The|We|Our|My|It|Its|Is|Are|Was|Were|Did|Does|Do|Has|How|What|Which|When|Where|Who|Those|These|This|That|For|On|In|At|Of|To|And|Or|Please|Two|One|Three|Hit|Miss|Pass|Fail|Allow|Count|Treat|Give|List|Score|Place|Forecast|Forecasts|Verify|Verification|Check|Checking|Bias|Frost|Quality|Energy|Observed|Predicted|Post|ERA5|High|Low|Rain|Max|Min|Yes|No|If|C|F|UTC|GMT|Open-Meteo|Weather|Temperature|Celsius|Fahrenheit)$`, "i");
+const NOT_PLACE = new RegExp(`^(?:Issued|Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|January|February|March|April|May|June|July|August|September|October|November|December|I|A|An|The|We|Our|My|It|Its|Is|Are|Was|Were|Did|Does|Do|Has|How|What|Which|When|Where|Who|Those|These|This|That|For|On|In|At|Of|To|And|Or|Please|Two|One|Three|Hit|Miss|Pass|Fail|Allow|Count|Treat|Give|List|Score|Place|Forecast|Forecasts|Verify|Verification|Check|Checking|Bias|Frost|Quality|Energy|Observed|Predicted|Post|ERA5|High|Low|Rain|Max|Min|Yes|No|If|C|F|UTC|GMT|Open-Meteo|Weather|Temperature|Celsius|Fahrenheit|GFS|ECMWF|ICON|MOS|NOAA|NCEP|DWD|GHCN|ERA|CSV|Using|Against|Our|Records?|Convert|Arranging|Planning|Reading|Setting|Organi[sz]ing|Retrospective|Curtailment|Parametric|Teaching|Grid|Logistics|Fleet|Need|Quick|Hi|Hello|Tonight|Tomorrow|Today|Current|Next|Daily|Celsius\\.)$`, "i");
 const region = (cc) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(cc); } catch { return cc; } };
 // places named in the question, the likeliest first: "City, Country", "City (CC)", then "in/for/at City"
 export function placesIn(text) {
@@ -40,8 +40,9 @@ export function placesIn(text) {
   let m;
   for (m of s.matchAll(new RegExp(`(${RUN}) \\(([A-Z]{2})\\)`, "gu"))) { const a = trim(m[1]); if (a) add(`${a}, ${region(m[2])}`); }
   for (m of s.matchAll(new RegExp(`(${RUN}), (${RUN})`, "gu"))) { const a = trim(m[1]), b = trim(m[2]); if (a && b) add(`${a}, ${b}`); }
-  for (m of s.matchAll(new RegExp(`\\b(?:in|for|at|near|over|around|of|Place) (${RUN})`, "gu"))) add(trim(m[1]));
-  for (m of s.matchAll(new RegExp(`(${RUN})`, "gu"))) add(trim(m[1]));
+  for (m of s.matchAll(new RegExp(`(${RUN})(?:'s)? (?:weather|forecast|temperatures?|outlook)\\b`, "gu"))) if (!/^(?:The|Our|Weather|Current|Daily|Hourly|Official|Local|Archived|Tonight|Today|Tomorrow)\b/.test(m[1])) add(trim(m[1]));
+  for (m of s.matchAll(new RegExp(`\\b(?:in|for|at|near|over|around|of|Place) (?:the |our )?(${RUN})`, "gu"))) add(trim(m[1]));
+  const all = [...s.matchAll(new RegExp(`(${RUN})`, "gu"))], first = (x) => !x.index || /[.?!:|]\s*$/.test(s.slice(0, x.index)); for (m of [...all.filter((x) => !first(x)), ...all.filter(first)]) add(trim(m[1])); // a capital that only starts a sentence comes last
   return out.slice(0, 6);
 }
 
