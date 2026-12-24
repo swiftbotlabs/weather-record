@@ -15,7 +15,8 @@ Live: https://telegraph-m2-weather.swiftbotlab.workers.dev (try-it page) · YAML
 | `GET /v1/verify?location=Chicago&date=2026-12-01` | What the weather was on a past day | `temp_max_c`, `temp_min_c`, `precipitation_mm`, `condition`, `date` |
 
 Every answer also has `location` (the place resolved, with region and country), `source`, `confidence` and a one-line
-`answer`. When a place cannot be found or the weather service does not answer, the reply says so and gives no figure.
+`answer`. When a place cannot be found, the reply says so and
+gives no figure. When a weather service does not answer, the reply names the part that could not be read just now. An unread source is never reported as "no record".
 
 ## Checking a forecast
 

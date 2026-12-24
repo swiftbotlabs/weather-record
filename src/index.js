@@ -73,8 +73,8 @@ export default {
         const odd = noSuchDate(`${q.date || ""} ${q.query || q.q || ""}`); // "30 February": say so, never read the next day instead
         const scored = odd ? { status: "bad_input", confidence: 0, version: VERSION, answer: `There is no ${odd} on the calendar, so nothing was looked up. Please check the date.` } : p === "/v1/verify" ? await check(fetch, q) : null;
         out = scored || (await fn(fetch, q));
-        // a question that carries its own plan, threshold or forecast to check is answered from it plus the record read
-        if (!scored && !(out.plain && String(q.query || "").length < 130) && SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
+        // a question that carries its own plan, threshold or forecast to check is answered from it plus the record read (never when the read failed)
+        if (!scored && out.status !== "error" && !(out.plain && String(q.query || "").length < 130) && SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
           const read = out.status === "ok" ? JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => !["latency_ms", "version"].includes(k)))).slice(0, 2500) : "";
           const j = await judge(env.AI, { system: SYSTEM[p], fields: FIELDS, question: [q.query, q.location ? `Location: ${q.location}` : "", q.date ? `Date: ${q.date}` : "", q.window_hours ? `Window: next ${q.window_hours} hours` : ""].filter(Boolean).join("\n"), liveRead: read });
           if (j.ok) out = { ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model };
