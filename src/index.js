@@ -1,7 +1,11 @@
 // Cloudflare Worker: Weather Record miner for Telegraph
 // (WEATHER_CHECK_TEMPERATURE, WEATHER_FORECAST_GENERAL, WEATHER_FORECAST_VERIFY_GENERAL).
-import { current, forecast, verify, VERSION } from "./core.js";
+import { metered, bodyOf } from "./budget.js";
+export { Budget } from "./budget.js"; // the daily limit on model calls
+import { check, current, forecast, verify, VERSION } from "./core.js";
+import { noSuchDate } from "./check.js";
 import { MINER_YAML } from "./yaml.js";
+import { MINER_YAML_V2 } from "./yaml_v2.js";
 import { MINER_YAML_V1 } from "./yaml_v1.js"; // the text whose hash was registered first; its URL must keep serving it unchanged
 import { PAGE } from "./page.js";
 import { isScenario, judge } from "./judge.js";
@@ -29,7 +33,7 @@ function verdictFirst(b) {
   if (!b || typeof b !== "object" || Array.isArray(b) || !("answer" in b)) return b;
   const o = {}, details = {};
   for (const k of FIRST) if (b[k] !== undefined) o[k] = b[k];
-  for (const [k, v] of Object.entries(b)) if (!(k in o)) details[k] = v;
+  for (const [k, v] of Object.entries(b)) if (!(k in o) && k !== "plain") details[k] = v;
   o.details = details;
   return o;
 }
@@ -44,7 +48,7 @@ async function params(request, url) {
   const q = Object.fromEntries(url.searchParams.entries());
   if (request.method === "POST") {
     try {
-      const b = await request.json();
+      const b = JSON.parse((await bodyOf(request)) || "{}");
       if (b && typeof b === "object") for (const [k, v] of Object.entries(b)) if (v != null && typeof v !== "object") q[k] = String(v);
     } catch { /* not JSON: query string only */ }
   }
@@ -55,7 +59,8 @@ async function params(request, url) {
 const ROUTES = { "/v1/temperature": [current, 300], "/v1/forecast": [forecast, 900], "/v1/verify": [verify, 3600] };
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env0, ctx) {
+    const env = metered(env0, request);
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, POST", "access-control-allow-headers": "content-type" } });
@@ -64,9 +69,12 @@ export default {
       const q = await params(request, url);
       let out;
       try {
-        out = await fn(fetch, q);
+        // a forecast the question spells out (days, figures, tolerance) is scored in code; anything else goes on below
+        const odd = noSuchDate(`${q.date || ""} ${q.query || q.q || ""}`); // "30 February": say so, never read the next day instead
+        const scored = odd ? { status: "bad_input", confidence: 0, version: VERSION, answer: `There is no ${odd} on the calendar, so nothing was looked up. Please check the date.` } : p === "/v1/verify" ? await check(fetch, q) : null;
+        out = scored || (await fn(fetch, q));
         // a question that carries its own plan, threshold or forecast to check is answered from it plus the record read
-        if (SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
+        if (!scored && !(out.plain && String(q.query || "").length < 130) && SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
           const read = out.status === "ok" ? JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => !["latency_ms", "version"].includes(k)))).slice(0, 2500) : "";
           const j = await judge(env.AI, { system: SYSTEM[p], fields: FIELDS, question: [q.query, q.location ? `Location: ${q.location}` : "", q.date ? `Date: ${q.date}` : "", q.window_hours ? `Window: next ${q.window_hours} hours` : ""].filter(Boolean).join("\n"), liveRead: read });
           if (j.ok) out = { ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model };
@@ -78,7 +86,8 @@ export default {
       return json(out, 200, out.status === "ok" ? maxAge : 0);
     }
     if (p === "/health") return json({ ok: true, version: VERSION, time: new Date().toISOString() }, 200, 0);
-    if (p === "/miner.yaml" || p === "/miner-v2.yaml") return new Response(p === "/miner.yaml" ? MINER_YAML_V1 : MINER_YAML, { headers: { "content-type": "text/yaml; charset=utf-8", "access-control-allow-origin": "*" } });
+    const file = { "/miner.yaml": MINER_YAML_V1, "/miner-v2.yaml": MINER_YAML_V2, "/miner-v3.yaml": MINER_YAML }[p]; // one text per registered URL
+    if (file) return new Response(file, { headers: { "content-type": "text/yaml; charset=utf-8", "access-control-allow-origin": "*" } });
     if (p === "/") return new Response(PAGE, { headers: { "content-type": "text/html; charset=utf-8" } });
     return json({ error: "not found", endpoints: ["/v1/temperature?location=", "/v1/forecast?location=&window_hours=", "/v1/verify?location=&date=", "/miner.yaml", "/health"] }, 404, 0);
   },

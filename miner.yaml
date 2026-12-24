@@ -19,6 +19,10 @@ auth:
 docs:
   website: https://telegraph-m2-weather.swiftbotlab.workers.dev
   repository: https://github.com/swiftbotlabs/weather-record
+rate_limit_per_sec: 10
+cache_ttl_sec: 0
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
 endpoints:
   - path: /v1/temperature
     external_path: /v1/temperature
@@ -47,19 +51,19 @@ endpoints:
     params:
       query:
         required:
-          - name: location
-            type: string
-            intents: ["*"]
-            description: "City or place name, optionally with country, or latitude,longitude. Example: Berlin, Lagos, Austin, TX."
-        optional:
-          - name: window_hours
-            type: integer
-            intents: ["*"]
-            description: "Hours ahead to cover, 1 to 240. Example: 24 for tomorrow, 72 for the next three days."
           - name: query
             type: string
             intents: ["*"]
             description: "The full question in plain language, kept verbatim (it may carry its own figures, such as a forecast to check)."
+        optional:
+          - name: location
+            type: string
+            intents: ["*"]
+            description: "City or place name, optionally with country, or latitude,longitude. Example: Berlin, Lagos, Austin, TX."
+          - name: window_hours
+            type: integer
+            intents: ["*"]
+            description: "Hours ahead to cover, 1 to 240. Example: 24 for tomorrow, 72 for the next three days."
   - path: /v1/verify
     external_path: /v1/verify
     method: GET
@@ -73,6 +77,11 @@ endpoints:
     params:
       query:
         required:
+          - name: query
+            type: string
+            intents: ["*"]
+            description: "The full question in plain language, kept verbatim (it may carry its own figures, such as a forecast to check)."
+        optional:
           - name: location
             type: string
             intents: ["*"]
@@ -81,11 +90,150 @@ endpoints:
             type: string
             intents: ["*"]
             description: "The past date to check. Example: 2026-12-01, December 1, 2026, yesterday."
-        optional:
-          - name: query
-            type: string
-            intents: ["*"]
-            description: "The full question in plain language, kept verbatim (it may carry its own figures, such as a forecast to check)."
+# Request and answer shapes, and where each field sits
+input_schema:
+  type: object
+  properties:
+    location:
+      type: string
+      description: City or place name, optionally with country or state, or latitude,longitude.
+    query:
+      type: string
+      description: The full question in plain language, word for word.
+    window_hours:
+      type: integer
+      description: Hours ahead to cover, 1 to 240.
+    date:
+      type: string
+      description: The past date to check, as written in the question.
+output_schema:
+  type: object
+  properties:
+    temperature_c:
+      type:
+      - number
+      - 'null'
+      description: Air temperature now, degrees Celsius
+    answer:
+      type: string
+      description: The answer in one to three plain sentences, verdict first.
+    location:
+      type:
+      - string
+      - 'null'
+      description: Place resolved
+    when:
+      type:
+      - string
+      - 'null'
+      description: Window covered, local time
+    temp_max_c:
+      type:
+      - number
+      - 'null'
+      description: High, degrees Celsius
+    temp_min_c:
+      type:
+      - number
+      - 'null'
+      description: Low, degrees Celsius
+    precipitation_probability_pct:
+      type:
+      - number
+      - 'null'
+      description: Highest hourly chance of precipitation, percent
+    condition:
+      type:
+      - string
+      - 'null'
+      description: Weather condition
+    date:
+      type:
+      - string
+      - 'null'
+      description: Past date checked
+    precipitation_mm:
+      type:
+      - number
+      - 'null'
+      description: Precipitation, millimetres
+    status:
+      type: string
+      description: ok, not_found, bad_input or error
+    confidence:
+      type: number
+      description: 0 to 1
+  required:
+  - answer
+intent_mapping:
+  WEATHER_CHECK_TEMPERATURE:
+    endpoint: /v1/temperature
+    input:
+      location:
+        from: location
+        how: The place as the question names it, with its country or state when given.
+    output:
+      temperature_c:
+        path: temperature_c
+      answer:
+        path: answer
+  WEATHER_FORECAST_GENERAL:
+    endpoint: /v1/forecast
+    input:
+      query:
+        from: question
+        how: The user's complete question, copied word for word from its first word to its last, with every name, number,
+          date, address, hash and stated fact. Do not shorten, summarise or rephrase it.
+      location:
+        from: location
+        how: The place as the question names it, with its country or state when given.
+      window_hours:
+        from: window_hours
+        how: 24 for one day, 72 for three days.
+    output:
+      location:
+        path: location
+      when:
+        path: when
+      temp_max_c:
+        path: temp_max_c
+      temp_min_c:
+        path: temp_min_c
+      precipitation_probability_pct:
+        path: precipitation_probability_pct
+      condition:
+        path: condition
+      answer:
+        path: answer
+  WEATHER_FORECAST_VERIFY_GENERAL:
+    endpoint: /v1/verify
+    input:
+      query:
+        from: question
+        how: The user's complete question, copied word for word from its first word to its last, with every name, number,
+          date, address, hash and stated fact. Do not shorten, summarise or rephrase it.
+      location:
+        from: location
+        how: The place as the question names it, with its country or state when given.
+      date:
+        from: date
+        how: The past date the question asks about.
+    output:
+      location:
+        path: location
+      date:
+        path: date
+      temp_max_c:
+        path: temp_max_c
+      temp_min_c:
+        path: temp_min_c
+      precipitation_mm:
+        path: precipitation_mm
+      condition:
+        path: condition
+      answer:
+        path: answer
+# End of shapes
 semantics:
   signal_mapping:
     confidence_field: confidence

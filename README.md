@@ -3,8 +3,8 @@
 Current temperature, forecasts and past-day weather for any place, read from Open-Meteo. A Telegraph miner for `WEATHER_CHECK_TEMPERATURE`, `WEATHER_FORECAST_GENERAL` and
 `WEATHER_FORECAST_VERIFY_GENERAL`, running as a Cloudflare Worker.
 
-Live: https://telegraph-m2-weather.swiftbotlab.workers.dev (try-it page) · YAML: [/miner-v2.yaml](https://telegraph-m2-weather.swiftbotlab.workers.dev/miner-v2.yaml)
-(`/miner.yaml` keeps serving the first registered text, because its hash is on chain)
+Live: https://telegraph-m2-weather.swiftbotlab.workers.dev (try-it page) · YAML: [/miner-v3.yaml](https://telegraph-m2-weather.swiftbotlab.workers.dev/miner-v3.yaml)
+(`/miner.yaml` and `/miner-v2.yaml` keep serving earlier texts, because their hashes are on chain)
 
 ## Endpoints
 
@@ -17,12 +17,34 @@ Live: https://telegraph-m2-weather.swiftbotlab.workers.dev (try-it page) · YAML
 Every answer also has `location` (the place resolved, with region and country), `source`, `confidence` and a one-line
 `answer`. When a place cannot be found or the weather service does not answer, the reply says so and gives no figure.
 
+## Checking a forecast
+
+`GET /v1/verify?query=<the question as asked>` also reads the forecast out of the question and scores it against the
+record, in code (`src/check.js`):
+
+- one high or low against a tolerance, in °C or °F;
+- high, low and rain together, each passed or failed;
+- a run of days: which ones verified, or the mean error and the worst day;
+- two forecasts of the same day: which was closer;
+- rain or no rain, and frost or no frost.
+
+Errors are forecast minus observed. The comparison figures are in `details.comparison`, the observations in
+`details.observed`.
+
+A check with a high and a low but no tolerance is scored at 2 °C (about 4 °F), and the answer says so.
+
+## Short everyday questions
+
+A short `query` gets a short answer, in code (`src/plain.js`), about the time it names: "tomorrow", "tonight", "Friday",
+"this weekend" or a date, by the place's own calendar. Also read: two places compared ("Is it colder in Oslo or
+Helsinki?"), coordinates, °F, freezing, rain, snow and wind.
+
 ## Sources
 
 - **Places:** Open-Meteo geocoding (GeoNames). The most populous match wins; a country or US state narrows it
   ("Paris, US", "Austin, TX", "London, Canada"). `lat,lon` is used as given.
 - **Now and forecast:** Open-Meteo forecast API (national weather-service models, best match for the place).
-- **Past days:** the ERA5 reanalysis archive for days older than about six days; the forecast service's own past-day
+- **Past days:** the ERA5 reanalysis (asked for by name, not Open-Meteo's default blend) for days older than about six days; the forecast service's own past-day
   analysis for the last few days, before ERA5 is published.
 - **Dates:** ISO dates, written dates ("December 1, 2026", "1 Dec 2026"), "yesterday", "3 days ago", "last Monday".
 
@@ -31,19 +53,22 @@ Every answer also has `location` (the place resolved, with region and country), 
 Most answers involve no language model: the sentence is a fixed template filled with the figures read from Open-Meteo.
 `/v1/temperature` never uses one.
 
-On `/v1/forecast` and `/v1/verify`, when the optional `query` carries its own plan, threshold or forecast to check ("the
-forecast said 10 °C and rain, was it right within 2 °C?"), a language model writes `answer` and `verdict`, including the
-arithmetic in them.
+A forecast check of the kinds listed above is scored in code; `details.method` is then `record + arithmetic in code`.
+
+On `/v1/forecast` and `/v1/verify`, when the optional `query` carries something else to weigh (plans, a threshold, a
+forecast described in words; short everyday questions are left out), a language model writes `answer` and `verdict`, including the arithmetic in them.
 
 - **Which one:** `gpt-oss-120b` on Cloudflare Workers AI, with `llama-3.3-70b` as the fallback. If neither replies, you
   get the plain record answer.
+- **Daily limit:** this miner spends a fixed amount on models per UTC day, and one caller at most half of it. After that every
+  reply is the plain record answer, until midnight UTC. A question longer than 2,500 characters is cut there.
 - **What it is given:** the question, and the figures this service has just read. It is told to use nothing else and not
   to invent figures. That is an instruction, not a guarantee, so check its arithmetic if the answer matters.
 - **What it cannot change:** the weather fields (`temp_max_c`, `temp_min_c`, `precipitation_mm` and the rest). They are
   always the values read.
 - **How to tell:** such a reply has `details.method` set to `record + reasoning over the question`, the model's name in
-  `details.model`, and the untouched template sentence in `details.record_answer`. A reply without `details.method` used
-  no model.
+  `details.model`, and the untouched template sentence in `details.record_answer`. Any other reply used no
+  model.
 
 ## Run and test
 

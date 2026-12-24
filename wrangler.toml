@@ -12,3 +12,11 @@ port = 8796
 
 [ai]
 binding = "AI"
+
+[[durable_objects.bindings]]
+name = "BUDGET"
+class_name = "Budget"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Budget"]

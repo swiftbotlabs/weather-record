@@ -45,10 +45,10 @@ function textOf(out) {
 export async function judge(ai, { system, fields, question, liveRead }) {
   const t0 = Date.now();
   const format = `Reply with one JSON object and nothing else: {${fields}, "answer": "<1 or 2 short sentences: the verdict first, then only the deciding figure or reason from the evidence (no sources, timestamps, caveats or advice the question did not ask for)>"}`;
-  const user = `${liveRead ? `Live read by this service just now (authoritative for current facts; say so when you use it):\n${liveRead}\n\n` : "Live read: none was made for this question. Answer from the question's own data and the rules; do not claim a live check.\n\n"}Question:\n${question}\n\n${format}`;
+  const user = `${liveRead ? `Live read by this service just now (authoritative for current facts; say so when you use it):\n${liveRead}\n\n` : "Live read: none was made for this question. Answer from the question's own data and the rules; do not claim a live check.\n\n"}Question:\n${question.slice(0, 2500)}\n\n${format}`;
   let text = "", model = "";
   try {
-    const out = await ai.run("@cf/openai/gpt-oss-120b", { instructions: system, input: user, reasoning: { effort: "medium" } });
+    const out = await ai.run("@cf/openai/gpt-oss-120b", { instructions: system, input: user, reasoning: { effort: "medium" }, max_output_tokens: 900 });
     text = textOf(out); model = "gpt-oss-120b";
   } catch { /* second model below */ }
   if (!text) {

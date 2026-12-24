@@ -42,7 +42,7 @@ test("current temperature: degrees C with the local time and source", async () =
   assert.equal(r.status, "ok");
   assert.equal(r.temperature_c, 9.1);
   assert.equal(r.condition, "overcast");
-  assert.match(r.answer, /^It is 9\.1 °C in London, England, United Kingdom now \(2026-12-18T21:30 GMT\)/);
+  assert.match(r.answer, /^It is 9\.1 °C in London, England, United Kingdom now \(21:30 local time\), overcast\.$/);
 });
 
 test("forecast: high, low, highest chance of rain, prevailing and worst condition over the window", async () => {

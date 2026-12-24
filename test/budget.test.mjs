@@ -1,0 +1,16 @@
+// The daily limit on model calls, the size limit on requests, and the check on a model's opening verdict.
+import test from "node:test"; import assert from "node:assert/strict";
+import { Budget, metered, price, bodyOf, DAY, CALLER } from "../src/budget.js"; import worker from "../src/index.js";
+const store = () => { const m = new Map(); return { storage: { get: async (k) => structuredClone(m.get(k)), put: async (k, v) => void m.set(k, structuredClone(v)) } }; };
+const binding = () => { const b = new Budget(store()); return { idFromName: (x) => x, get: () => ({ fetch: (u, o) => b.fetch(new Request(u, o)) }) }; };
+const from = (ip) => new Request("https://x/", { headers: { "cf-connecting-ip": ip } }), LARGE = "@cf/openai/gpt-oss-120b", INPUT = { input: "x".repeat(700), max_output_tokens: 900 };
+async function drain(env, ip, n = 200) { const ai = metered(env, from(ip)).AI; let k = 0; for (let i = 0; i < n; i++) await ai.run(LARGE, INPUT).then(() => k++, () => {}); return k; }
+test("one caller gets its part, all callers together get the day's budget, and no more", async () => {
+  let calls = 0; const env = { BUDGET: binding(), AI: { run: async () => { calls++; return { response: "{}" }; } } }, one = price(LARGE, JSON.stringify(INPUT).length / 3.5, 900);
+  const a = await drain(env, "192.0.2.1"); assert.equal(a, Math.floor(CALLER / one)); const b = await drain(env, "192.0.2.2"), c = await drain(env, "192.0.2.3"); assert.ok((a + b + c) * one <= DAY); assert.equal(calls, a + b + c); assert.ok(calls < 20);
+});
+test("without a budget, or without a stated output limit, no model is called", async () => { let n = 0; const AI = { run: async () => { n++; return {}; } }; await assert.rejects(metered({ AI }, from("192.0.2.1")).AI.run(LARGE, INPUT)); await assert.rejects(metered({ AI, BUDGET: { idFromName: () => 1, get: () => ({ fetch: async () => { throw new Error("down"); } }) } }, from("192.0.2.1")).AI.run(LARGE, INPUT)); await assert.rejects(metered({ AI, BUDGET: binding() }, from("192.0.2.1")).AI.run(LARGE, { input: "x" })); assert.equal(n, 0); });
+test("a new day starts a new budget, and unused cost is given back", async () => { const b = new Budget(store()), say = async (o) => (await b.fetch(new Request("https://b/", { method: "POST", body: JSON.stringify(o) }))).json(); assert.equal((await say({ day: "1", who: "a", cost: CALLER })).ok, true); assert.equal((await say({ day: "1", who: "a", cost: 1 })).ok, false); await say({ day: "1", who: "a", back: 50 }); assert.equal((await say({ day: "1", who: "a", cost: 50 })).ok, true); assert.equal((await say({ day: "2", who: "a", cost: CALLER })).ok, true); });
+test("a body over 20 kB is refused, with or without a stated length", async () => {
+  const big = "x".repeat(30000), piece = () => new ReadableStream({ start(c) { for (let i = 0; i < 30; i++) c.enqueue(new TextEncoder().encode("x".repeat(1000))); c.close(); } }); assert.equal(await bodyOf(new Request("https://x/", { method: "POST", body: big })), null); assert.equal(await bodyOf(new Request("https://x/", { method: "POST", body: piece(), duplex: "half" })), null); assert.equal(await bodyOf(new Request("https://x/", { method: "POST", body: '{"a":1}' })), '{"a":1}');
+});
