@@ -80,6 +80,9 @@ forecast described in words; short everyday questions are left out), a language 
   reply is the plain record answer, until midnight UTC. A question longer than 2,500 characters is cut there.
 - **What it is given:** the question, and the figures this service has just read. It is told to use nothing else and not
   to invent figures. That is an instruction, not a guarantee, so check its arithmetic if the answer matters.
+- **If it contradicts the record:** when the model opens with yes and the record's own sentence with no, or the other way round, the
+  reply carries `contradicts_record: true` and a `note`, and its confidence drops to 0.5. The model's answer is not replaced, because
+  the situation in the question can change the verdict. A contradiction without an opening yes or no is not detected. Read `record_answer`.
 - **What it cannot change:** the weather fields (`temp_max_c`, `temp_min_c`, `precipitation_mm` and the rest). They are
   always the values read.
 - **How to tell:** such a reply has `details.method` set to `record + reasoning over the question`, the model's name in

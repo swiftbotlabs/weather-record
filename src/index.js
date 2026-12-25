@@ -9,6 +9,7 @@ import { MINER_YAML_V2 } from "./yaml_v2.js";
 import { MINER_YAML_V1 } from "./yaml_v1.js"; // the text whose hash was registered first; its URL must keep serving it unchanged
 import { PAGE } from "./page.js";
 import { isScenario, judge } from "./judge.js";
+import { flagOpposite } from "./opposes.js";
 import { kindOf, worded } from "./aim.js";
 import { TERMS, meaning } from "./terms.js";
 
@@ -81,7 +82,7 @@ export default {
         if (!scored && out.status !== "error" && !(out.plain && String(q.query || "").length < 130) && SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
           const read = out.status === "ok" ? JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => !["latency_ms", "version"].includes(k)))).slice(0, 2500) : "";
           const j = await judge(env.AI, { system: SYSTEM[p], fields: FIELDS, question: [q.query, q.location ? `Location: ${q.location}` : "", q.date ? `Date: ${q.date}` : "", q.window_hours ? `Window: next ${q.window_hours} hours` : ""].filter(Boolean).join("\n"), liveRead: read });
-          if (j.ok) out = { ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model };
+          if (j.ok) out = flagOpposite({ ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model });
         }
       } catch (e) {
         out = { status: "error", confidence: 0, version: VERSION, answer: `Not answered: the reader failed (${String(e).slice(0, 120)}). No figure is given rather than a guess.` };
