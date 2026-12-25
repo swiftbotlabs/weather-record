@@ -62,6 +62,8 @@ chill?") are explained from a handwritten table (`src/terms.js`).
   Information System (ACIS). If it does not reply, the answer names the archive as the record used.
 - **Dates:** ISO dates, written dates ("December 1, 2026", "1 Dec 2026"), "yesterday", "3 days ago", "last Monday".
 
+Weather data and place data by [Open-Meteo.com](https://open-meteo.com/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The replies pick, round and reword the values. Past days contain modified Copernicus Climate Change Service information, and the place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+
 ## When a language model is used
 
 Most answers involve no language model: the sentence is a fixed template filled with the figures read from Open-Meteo.
