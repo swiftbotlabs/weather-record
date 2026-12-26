@@ -1,5 +1,6 @@
 // Cloudflare Worker: Weather Record miner for Telegraph
 // (WEATHER_CHECK_TEMPERATURE, WEATHER_FORECAST_GENERAL, WEATHER_FORECAST_VERIFY_GENERAL).
+import { fromMemory } from "./memory.js";
 import { metered, bodyOf } from "./budget.js";
 export { Budget } from "./budget.js"; // the daily limit on model calls
 import { check, current, forecast, sun, verify, VERSION } from "./core.js";
@@ -82,7 +83,8 @@ export default {
         if (!scored && out.status !== "error" && !(out.plain && String(q.query || "").length < 130) && SYSTEM[p] && env && env.AI && isScenario(q, SIGNALS, { minLen: 40 })) {
           const read = out.status === "ok" ? JSON.stringify(Object.fromEntries(Object.entries(out).filter(([k]) => !["latency_ms", "version"].includes(k)))).slice(0, 2500) : "";
           const j = await judge(env.AI, { system: SYSTEM[p], fields: FIELDS, question: [q.query, q.location ? `Location: ${q.location}` : "", q.date ? `Date: ${q.date}` : "", q.window_hours ? `Window: next ${q.window_hours} hours` : ""].filter(Boolean).join("\n"), liveRead: read });
-          if (j.ok) out = flagOpposite({ ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model });
+          const odd2 = j.ok && fromMemory(String(j.json.answer), q.query || "", read, SYSTEM[p], String(out.answer || "")); if (odd2) out.note = `a model's wording was discarded because ${odd2}`;
+          if (j.ok && !odd2) out = flagOpposite({ ...out, status: out.status === "ok" ? "ok" : out.status, answer: String(j.json.answer).trim(), verdict: j.json.verdict || null, record_answer: out.answer, method: "record + reasoning over the question", model: j.model });
         }
       } catch (e) {
         out = { status: "error", confidence: 0, version: VERSION, answer: `Not answered: the reader failed (${String(e).slice(0, 120)}). No figure is given rather than a guess.` };
